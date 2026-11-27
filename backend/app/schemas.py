@@ -53,3 +53,21 @@ class DetectLanguageRequest(BaseModel):
 class DetectLanguageResponse(BaseModel):
     language: str
     confidence: str
+
+class DsaWalkthroughRequest(BaseModel):
+    question: str = Field(min_length=1, max_length=4000)
+    input_data: str = Field(default="", max_length=4000)
+
+class DsaWalkthroughStep(BaseModel):
+    title: str
+    description: str
+    state: str = ""
+
+class DsaWalkthroughResponse(BaseModel):
+    summary: str = Field(min_length=1)
+    approach: str = Field(min_length=1)
+    time_complexity: str = Field(min_length=1)
+    space_complexity: str = Field(min_length=1)
+    data_structures: list[str]
+    steps: list[DsaWalkthroughStep]
+    model: str

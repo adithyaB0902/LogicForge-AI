@@ -63,15 +63,17 @@ Open the Vite URL shown in the terminal (normally http://localhost:5173).
 6. **Local inference** – prompts are sent to Ollama on your machine; no hosted LLM API key is required.
 7. **Monaco editor** – provides language-aware editing, syntax highlighting, and line navigation.
 8. **Step visualizer** – walks through the current code line by line with generated state summaries.
-9. **Algorithm playground** – animates bubble sort and binary search comparisons.
-10. **Accounts and history** – registers local accounts and stores analyses, tutor chats, and visualizations.
-11. **Expanded RAG knowledge** – includes notes on algorithms, data structures, complexity, recursion, search, sorting, and debugging.
-12. **Multi-language support** – includes SQL, HTML, CSS, JavaScript, TypeScript, React/JSX, JSON, Java, C, C++, C#, PHP, Ruby, Go, Rust, and Python.
-13. **Dynamic detection** – Monaco and the API detect the pasted language automatically while allowing manual language selection.
+9. **DSA algorithm studio** – step-through traces for sorting, searching, graph traversal, shortest paths, dynamic programming, tree traversals, stacks, queues, and linked lists.
+10. **Custom DSA tutor** – asks the local model for a structured walkthrough, complexity analysis, data structures, and concrete state changes for other DSA questions.
+11. **Accounts and history** – registers local accounts and stores analyses, tutor chats, and visualizations, including generated DSA walkthroughs.
+12. **Expanded RAG knowledge** – includes notes on algorithms, data structures, complexity, recursion, search, sorting, and debugging.
+13. **Multi-language support** – includes SQL, HTML, CSS, JavaScript, TypeScript, React/JSX, JSON, Java, C, C++, C#, PHP, Ruby, Go, Rust, and Python.
+14. **Dynamic detection** – Monaco and the API detect the pasted language automatically while allowing manual language selection.
 
 ## Notes
 - This is a student project starter implementation, not a production-secure service.
 - Model responses can be incorrect. Verify suggestions by running tests.
 - The complexity analysis is an AI-generated estimate, not a formal proof.
 - The initial knowledge base is intentionally small. Add your own trusted notes as `.txt` or `.md` files in `backend/knowledge/`, then click **Rebuild knowledge base**.
+- The deterministic DSA studio includes representative algorithms and fixed sample graphs/items/trees; the AI walkthrough endpoint (`POST /api/dsa/visualize`) handles other questions using the local model and available RAG notes. Model explanations are not guaranteed correct, so verify important solutions and edge cases.
 - Code execution is intentionally not enabled. Do not execute untrusted code on the server.

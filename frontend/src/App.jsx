@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import Editor from '@monaco-editor/react'
-import { Activity, BookOpen, Bug, ChevronLeft, ChevronRight, Code2, Gauge, History, Lightbulb, LogIn, MessageCircle, Play, RefreshCw, Send, Sparkles, Terminal, WandSparkles } from 'lucide-react'
+import { Activity, BookOpen, Bug, ChevronLeft, ChevronRight, Code2, Gauge, History, Lightbulb, LogIn, MessageCircle, Pause, Play, RefreshCw, RotateCcw, Send, Sparkles, Terminal, WandSparkles } from 'lucide-react'
+import { algorithms, buildAlgorithmSteps } from './dsa.js'
 
 const API = 'http://localhost:8000'
 const starter = `def find_largest(numbers):
@@ -69,6 +70,74 @@ function configureMonaco(monaco) {
   })
 }
 
+function DsaFrame({ step }) {
+  if (!step) return null
+  if (step.kind === 'array') {
+    const max = Math.max(1, ...step.values.map(value => Math.abs(value)))
+    return <div className="dsa-array" role="img" aria-label={`Array state: ${step.values.join(', ')}`}>
+      {step.values.map((value, index) => <div className="dsa-array-item" key={`${index}-${value}`}>
+        <span>{value}</span><div className={`dsa-array-bar ${step.highlights?.includes(index) ? 'active' : ''}`} style={{ height: `${Math.max(14, Math.abs(value) / max * 138)}px` }} />
+        <small>{index}</small>
+      </div>)}
+    </div>
+  }
+  if (step.kind === 'graph') {
+    const positions = { A: [320, 38], B: [160, 112], C: [480, 112], D: [80, 212], E: [240, 212], F: [480, 212] }
+    return <div className="dsa-graph" role="img" aria-label="Graph traversal and node distances">
+      <svg viewBox="0 0 640 260" aria-hidden="true">
+        {step.edges.map(([from, to]) => <line key={`${from}-${to}`} x1={positions[from][0]} y1={positions[from][1]} x2={positions[to][0]} y2={positions[to][1]} />)}
+        {step.edgeWeights?.map(([from, to, weight]) => <text className="edge-weight" key={`${from}-${to}-weight`} x={(positions[from][0] + positions[to][0]) / 2} y={(positions[from][1] + positions[to][1]) / 2 - 5}>{weight}</text>)}
+        {step.nodes.map(node => {
+          const [x, y] = positions[node]
+          const distance = step.distances?.[node]
+          const label = distance === undefined ? '' : Number.isFinite(distance) ? distance : '∞'
+          return <g key={node} className={`${step.visited?.includes(node) ? 'visited' : ''} ${step.active === node ? 'active' : ''}`}>
+            <circle cx={x} cy={y} r="23" />
+            <text x={x} y={y + 5}>{node}</text>
+            {label !== '' && <text className="distance-label" x={x} y={y + 39}>{label}</text>}
+          </g>
+        })}
+      </svg>
+    </div>
+  }
+  if (step.kind === 'tree') {
+    const positions = [[320, 36], [170, 112], [470, 112], [90, 196], [250, 196], [390, 196], [550, 196]]
+    const visited = new Set(step.traversal || [])
+    return <div className="dsa-tree" role="img" aria-label={`Binary tree traversal: ${step.traversal?.join(', ') || 'not started'}`}>
+      <svg viewBox="0 0 640 236" aria-hidden="true">
+        {[1, 2, 3, 4, 5, 6].map(index => <line key={index} x1={positions[Math.floor((index - 1) / 2)][0]} y1={positions[Math.floor((index - 1) / 2)][1]} x2={positions[index][0]} y2={positions[index][1]} />)}
+        {step.nodes.map((node, index) => {
+          const [x, y] = positions[index]
+          return <g key={node} className={`${visited.has(node) ? 'visited' : ''} ${step.active?.[0] === node ? 'active' : ''}`}>
+            <circle cx={x} cy={y} r="21" /><text x={x} y={y + 5}>{node}</text>
+          </g>
+        })}
+      </svg>
+    </div>
+  }
+  if (step.kind === 'table') {
+    const isSingleRow = step.table.length === 1
+    return <div className="dsa-table-wrap"><table className="dsa-table">
+      <thead><tr>{!isSingleRow && <th></th>}{step.labels.map((label, index) => <th key={`${label}-${index}`}>{label}</th>)}</tr></thead>
+      <tbody>{step.table.map((row, rowIndex) => <tr key={rowIndex}>
+        {!isSingleRow && <th>{step.rowLabels?.[rowIndex] ?? `Item ${rowIndex}`}</th>}
+        {row.map((value, columnIndex) => {
+          const active = isSingleRow
+            ? step.active?.includes(columnIndex)
+            : step.active?.[0] === rowIndex && step.active?.[1] === columnIndex
+          return <td className={active ? 'active' : ''} key={columnIndex}>{value ?? '·'}</td>
+        })}
+      </tr>)}</tbody>
+    </table></div>
+  }
+  if (step.kind === 'structure') {
+    return <div className="dsa-structure" aria-label={`Structure state: ${step.values?.join(', ') || 'empty'}`}>
+      {step.values?.length ? step.values.map((value, index) => <div className={step.active?.includes(index) ? 'active' : ''} key={`${index}-${value}`}>{value}</div>) : <span>Empty</span>}
+    </div>
+  }
+  return null
+}
+
 export default function App() {
   const [code, setCode] = useState(starter)
   const [language, setLanguage] = useState('Python')
@@ -94,11 +163,19 @@ export default function App() {
   const [historyItems, setHistoryItems] = useState([])
   const [historyOpen, setHistoryOpen] = useState(false)
   const [algorithm, setAlgorithm] = useState('bubble')
-  const [arrayValues, setArrayValues] = useState([32, 11, 48, 24, 39, 17])
-  const [activeIndexes, setActiveIndexes] = useState([])
-  const [algorithmRunning, setAlgorithmRunning] = useState(false)
-  const [searchTarget, setSearchTarget] = useState(24)
-  const [algorithmMessage, setAlgorithmMessage] = useState('')
+  const [dsaValues, setDsaValues] = useState('32, 11, 48, 24, 39, 17')
+  const [dsaTarget, setDsaTarget] = useState('24')
+  const [sequenceA, setSequenceA] = useState('ABCBDAB')
+  const [sequenceB, setSequenceB] = useState('BDCABA')
+  const [dsaSteps, setDsaSteps] = useState([])
+  const [dsaStep, setDsaStep] = useState(0)
+  const [dsaPlaying, setDsaPlaying] = useState(false)
+  const [dsaSpeed, setDsaSpeed] = useState('700')
+  const [dsaError, setDsaError] = useState('')
+  const [dsaQuestion, setDsaQuestion] = useState('')
+  const [dsaInput, setDsaInput] = useState('')
+  const [dsaWalkthrough, setDsaWalkthrough] = useState(null)
+  const [dsaLoading, setDsaLoading] = useState(false)
   const [detectionLocked, setDetectionLocked] = useState(false)
   const [detectedLanguage, setDetectedLanguage] = useState('')
   const editorRef = useRef(null)
@@ -106,6 +183,8 @@ export default function App() {
   const decorationIdsRef = useRef([])
   const activeVisualStep = visualSteps[visualStep]
   const activeLine = activeVisualStep?.line
+  const selectedAlgorithm = algorithms.find(item => item.id === algorithm) || algorithms[0]
+  const activeDsaStep = dsaSteps[dsaStep]
   const token = localStorage.getItem('logicforge_token')
   const authHeaders = token ? { Authorization: `Bearer ${token}` } : {}
 
@@ -163,6 +242,17 @@ export default function App() {
     }
     document.querySelector('.step-code .source-line.current')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }, [activeLine, visualSteps.length])
+  useEffect(() => {
+    if (!dsaPlaying || !dsaSteps.length) return
+    if (dsaStep >= dsaSteps.length - 1) {
+      setDsaPlaying(false)
+      return
+    }
+    const timer = setTimeout(() => {
+      setDsaStep(index => Math.min(index + 1, dsaSteps.length - 1))
+    }, Number(dsaSpeed))
+    return () => clearTimeout(timer)
+  }, [dsaPlaying, dsaStep, dsaSpeed, dsaSteps.length])
 
   async function submitAuth(e) {
     e.preventDefault()
@@ -251,64 +341,67 @@ export default function App() {
   }
 
   function shuffleArray() {
-    setArrayValues(values => {
-      const shuffled = [...values]
-      for (let index = shuffled.length - 1; index > 0; index--) {
-        const other = Math.floor(Math.random() * (index + 1))
-        ;[shuffled[index], shuffled[other]] = [shuffled[other], shuffled[index]]
+    try {
+      const values = dsaValues.split(',').map(value => Number(value.trim()))
+      if (!dsaValues.trim() || values.some(value => !Number.isFinite(value))) {
+        throw new Error('Enter comma-separated numbers before shuffling.')
       }
-      return shuffled
-    })
-    setActiveIndexes([])
-    setAlgorithmMessage('')
+      for (let index = values.length - 1; index > 0; index--) {
+        const other = Math.floor(Math.random() * (index + 1))
+        ;[values[index], values[other]] = [values[other], values[index]]
+      }
+      setDsaValues(values.join(', '))
+      setDsaError('')
+    } catch (e) {
+      setDsaError(e.message)
+    }
   }
 
-  async function runAlgorithm() {
-    setAlgorithmRunning(true)
-    setActiveIndexes([])
-    setAlgorithmMessage('')
+  function runAlgorithm() {
     try {
-      if (algorithm === 'bubble') {
-        const values = [...arrayValues]
-        for (let i = 0; i < values.length; i++) {
-          for (let j = 0; j < values.length - i - 1; j++) {
-            setActiveIndexes([j, j + 1])
-            await new Promise(resolve => setTimeout(resolve, 350))
-            if (values[j] > values[j + 1]) {
-              ;[values[j], values[j + 1]] = [values[j + 1], values[j]]
-              setArrayValues([...values])
-            }
-          }
-        }
-        setActiveIndexes([])
-        setAlgorithmMessage('Sorted. Each green pair shows a comparison.')
-      } else {
-        const values = [...arrayValues].sort((a, b) => a - b)
-        setArrayValues(values)
-        let low = 0
-        let high = values.length - 1
-        let found = false
-        while (low <= high) {
-          const mid = Math.floor((low + high) / 2)
-          setActiveIndexes([low, mid, high])
-          setAlgorithmMessage(`Checking ${values[mid]} against target ${searchTarget}.`)
-          await new Promise(resolve => setTimeout(resolve, 650))
-          if (values[mid] === searchTarget) {
-            setActiveIndexes([mid])
-            found = true
-            break
-          }
-          if (values[mid] < searchTarget) low = mid + 1
-          else high = mid - 1
-        }
-        if (found) setAlgorithmMessage(`Found ${searchTarget} at index ${values.indexOf(searchTarget)}.`)
-        else {
-          setActiveIndexes([])
-          setAlgorithmMessage(`${searchTarget} is not in this array.`)
-        }
+      const steps = buildAlgorithmSteps(algorithm, {
+        values: dsaValues,
+        target: dsaTarget,
+        sequenceA,
+        sequenceB,
+      })
+      setDsaSteps(steps)
+      setDsaStep(0)
+      setDsaPlaying(false)
+      setDsaWalkthrough(null)
+      setDsaError('')
+    } catch (e) {
+      setDsaError(e.message || 'Could not build this algorithm trace.')
+    }
+  }
+
+  async function askDsaTutor(e) {
+    e.preventDefault()
+    if (!dsaQuestion.trim()) {
+      setDsaError('Enter a DSA question to create a walkthrough.')
+      return
+    }
+    setDsaLoading(true)
+    setDsaError('')
+    try {
+      const response = await fetch(`${API}/api/dsa/visualize`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders },
+        body: JSON.stringify({ question: dsaQuestion, input_data: dsaInput }),
+      })
+      const data = await response.json()
+      if (!response.ok) throw new Error(data.detail || 'Could not create a DSA walkthrough.')
+      if (!Array.isArray(data.steps) || !data.steps.length) {
+        throw new Error('The tutor returned no walkthrough steps.')
       }
+      setDsaWalkthrough(data)
+      setDsaSteps(data.steps.map(step => ({ ...step, kind: 'text' })))
+      setDsaStep(0)
+      setDsaPlaying(false)
+    } catch (e) {
+      setDsaError(e.message || 'Unable to connect to the DSA tutor.')
     } finally {
-      setAlgorithmRunning(false)
+      setDsaLoading(false)
     }
   }
 
@@ -376,17 +469,48 @@ export default function App() {
       </section>}
 
       <section className="panel algorithm-panel">
-        <div className="panel-head"><div className="panel-title"><span className="panel-icon green"><Activity size={16}/></span><b>Algorithm visualization</b></div><span className="muted-tag">ANIMATED PLAYGROUND</span></div>
+        <div className="panel-head"><div className="panel-title"><span className="panel-icon green"><Activity size={16}/></span><b>DSA algorithm studio</b></div><span className="muted-tag">{algorithms.length} GUIDED TRACES</span></div>
         <div className="algorithm-toolbar">
-          <select value={algorithm} onChange={e=>{setAlgorithm(e.target.value);setActiveIndexes([])}}><option value="bubble">Bubble sort</option><option value="binary">Binary search</option></select>
-          {algorithm==='binary'&&<label className="target-control">Target <input type="number" value={searchTarget} onChange={e=>setSearchTarget(Number(e.target.value))} disabled={algorithmRunning}/></label>}
-          <button onClick={shuffleArray} disabled={algorithmRunning}>Shuffle</button>
-          <button className="run-algorithm" onClick={runAlgorithm} disabled={algorithmRunning}>{algorithmRunning?<span className="spinner"/>:<Play size={14}/>} {algorithmRunning?'Running...':'Run algorithm'}</button>
+          <label className="dsa-select-label">Algorithm
+            <select value={algorithm} onChange={e=>{setAlgorithm(e.target.value);setDsaSteps([]);setDsaStep(0);setDsaPlaying(false);setDsaWalkthrough(null);setDsaError('')}}>
+              {[...new Set(algorithms.map(item=>item.group))].map(group=><optgroup key={group} label={group}>{algorithms.filter(item=>item.group===group).map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</optgroup>)}
+            </select>
+          </label>
+          {['Sorting','Searching','Data structures'].includes(selectedAlgorithm.group) && <label className="dsa-input-label">Values
+            <input aria-label="Comma-separated input values" value={dsaValues} onChange={e=>setDsaValues(e.target.value)} placeholder="e.g. 8, 3, 5, 1" />
+          </label>}
+          {['linear','binary'].includes(algorithm) && <label className="target-control">Target <input type="number" value={dsaTarget} onChange={e=>setDsaTarget(e.target.value)} /></label>}
+          {['fibonacci','knapsack'].includes(algorithm) && <label className="target-control">{algorithm==='fibonacci'?'n':'Capacity'} <input type="number" min="0" max={algorithm==='fibonacci'?'20':'12'} value={dsaTarget} onChange={e=>setDsaTarget(e.target.value)} /></label>}
+          {algorithm==='lcs' && <div className="dsa-sequences"><label>Sequence A<input maxLength="10" value={sequenceA} onChange={e=>setSequenceA(e.target.value)} /></label><label>Sequence B<input maxLength="10" value={sequenceB} onChange={e=>setSequenceB(e.target.value)} /></label></div>}
+          <label className="dsa-speed">Speed<select value={dsaSpeed} onChange={e=>setDsaSpeed(e.target.value)}><option value="1000">Slow</option><option value="700">Normal</option><option value="300">Fast</option></select></label>
+          {['Sorting','Searching','Data structures'].includes(selectedAlgorithm.group) && <button onClick={shuffleArray}>Shuffle</button>}
+          <button className="run-algorithm" onClick={runAlgorithm}><Play size={14}/> Build trace</button>
+          <button className="dsa-play-button" onClick={()=>setDsaPlaying(value=>!value)} disabled={!dsaSteps.length} aria-label={dsaPlaying?'Pause trace':'Play trace'}>{dsaPlaying?<Pause size={15}/>:<Play size={15}/>}</button>
+          <button className="dsa-reset-button" onClick={()=>{setDsaPlaying(false);setDsaStep(0)}} disabled={!dsaSteps.length} aria-label="Reset trace"><RotateCcw size={15}/></button>
         </div>
-        <div className="bar-stage" aria-label="Algorithm array visualization">
-          {arrayValues.map((value,index)=><div className="array-column" key={`${index}-${value}`}><span>{value}</span><div className={activeIndexes.includes(index)?'array-bar active':'array-bar'} style={{height:`${value*2}px`}}/></div>)}
-        </div>
-        <p className="algorithm-note">{algorithmMessage || (algorithm==='bubble'?'Bubble sort compares adjacent values and moves larger values toward the end.':'Binary search sorts the array, then narrows the search range for your target.')}</p>
+        {algorithm==='knapsack'&&<p className="dsa-hint">Sample items: weights [2, 3, 4], values [4, 5, 6].</p>}
+        {['bfs','dfs','dijkstra'].includes(algorithm)&&<p className="dsa-hint">Fixed six-node sample graph; traversal starts at node A.</p>}
+        {['inorder','preorder','postorder'].includes(algorithm)&&<p className="dsa-hint">Sample balanced binary search tree with values 1 through 7.</p>}
+        <div className="dsa-meta"><p>{dsaWalkthrough?.summary || selectedAlgorithm.summary}</p>{dsaWalkthrough?<><p>{dsaWalkthrough.approach}</p><div className="dsa-complexities"><span>Time <b>{dsaWalkthrough.time_complexity}</b></span><span>Space <b>{dsaWalkthrough.space_complexity}</b></span></div>{dsaWalkthrough.data_structures?.length>0&&<p>Structures: {dsaWalkthrough.data_structures.join(', ')}</p>}</>:<div className="dsa-complexities"><span>Time <b>{selectedAlgorithm.time}</b></span><span>Space <b>{selectedAlgorithm.space}</b></span><span>Uses <b>{selectedAlgorithm.structure}</b></span></div>}</div>
+        {dsaError&&<div className="dsa-error" role="alert">{dsaError}</div>}
+        {activeDsaStep&&<div className="dsa-trace">
+          <div className="dsa-frame-wrap"><DsaFrame step={activeDsaStep}/></div>
+          <div className="dsa-step-detail">
+            <div className="dsa-step-heading"><span>STEP {dsaStep+1} OF {dsaSteps.length}</span><span className="dsa-progress-track"><i style={{width:`${((dsaStep+1)/dsaSteps.length)*100}%`}}/></span></div>
+            <h3>{activeDsaStep.title}</h3><p>{activeDsaStep.description}</p>
+            {activeDsaStep.state&&<div className="state-card"><span>Current state</span><code>{activeDsaStep.state}</code></div>}
+            <div className="step-controls">
+              <button onClick={()=>{setDsaPlaying(false);setDsaStep(index=>Math.max(0,index-1))}} disabled={dsaStep===0}><ChevronLeft size={16}/> Previous</button>
+              <button onClick={()=>{setDsaPlaying(false);setDsaStep(index=>Math.min(dsaSteps.length-1,index+1))}} disabled={dsaStep===dsaSteps.length-1}>Next <ChevronRight size={16}/></button>
+            </div>
+          </div>
+        </div>}
+        <form className="dsa-question-form" onSubmit={askDsaTutor}>
+          <div><b>Have a different DSA problem?</b><span>Ask the local AI tutor for a custom step-by-step explanation.</span></div>
+          <textarea aria-label="DSA question" rows="2" maxLength="4000" value={dsaQuestion} onChange={e=>setDsaQuestion(e.target.value)} placeholder="e.g. Explain how to find the shortest path with negative edges..." />
+          <textarea aria-label="Example input and constraints" rows="2" maxLength="4000" value={dsaInput} onChange={e=>setDsaInput(e.target.value)} placeholder="Optional: example input, constraints, or code" />
+          <button className="run-algorithm" type="submit" disabled={dsaLoading}>{dsaLoading?<span className="spinner"/>:<Sparkles size={14}/>} {dsaLoading?'Generating walkthrough...':'Generate AI walkthrough'}</button>
+        </form>
       </section>
 
       {historyOpen && <section className="panel history-panel">

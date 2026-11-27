@@ -15,6 +15,8 @@ from .schemas import (
     HistoryRequest,
     DetectLanguageRequest,
     DetectLanguageResponse,
+    DsaWalkthroughRequest,
+    DsaWalkthroughResponse,
 )
 from .rag import KnowledgeBase
 from .llm import generate
@@ -319,6 +321,91 @@ Code:
             add_history(user["id"], "visualization", "Logic step trace",
                         request.language, request.code, json.dumps({"steps": steps}))
         return VisualizeResponse(steps=steps, model="local-line-trace")
+
+@app.post("/api/dsa/visualize", response_model=DsaWalkthroughResponse)
+def visualize_dsa(request: DsaWalkthroughRequest, authorization: str | None = Header(default=None)):
+    try:
+        retrieved = kb.retrieve(request.question) if kb is not None else []
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    context = "\n\n".join(
+        f"[{item['source']}]\n{item['text']}" for item in retrieved
+    ) or "No local notes matched; use established data structures and algorithms knowledge."
+    prompt = f"""You are a precise data-structures-and-algorithms tutor.
+Explain the learner's question at the right level, including assumptions and edge cases.
+Do not claim code was run. Do not invent benchmark results.
+Create a technically accurate, concise walkthrough that can be followed one step at a time.
+
+Return ONLY valid JSON with exactly this shape:
+{{"summary":"...","approach":"...","time_complexity":"...","space_complexity":"...","data_structures":["..."],"steps":[{{"title":"...","description":"...","state":"..."}}]}}
+
+Include 4 to 12 ordered steps. The state field should show concrete values, pointers,
+queue/stack contents, graph distances, or DP table progress when relevant.
+Explain why the selected data structures and complexity apply. If the prompt omits
+details, state a reasonable assumption rather than asking follow-up questions.
+
+Retrieved reference notes:
+{context}
+
+Learner's DSA question:
+{request.question}
+
+Optional input, constraints, or example:
+{request.input_data or "None provided"}"""
+    try:
+        raw = generate(prompt)
+        match = re.search(r"\{.*\}", raw, flags=re.DOTALL)
+        data = json.loads(match.group(0) if match else raw)
+        if not isinstance(data, dict):
+            raise ValueError("DSA walkthrough must be a JSON object")
+        summary = str(data.get("summary", "")).strip()
+        approach = str(data.get("approach", "")).strip()
+        if not summary or not approach:
+            raise ValueError("DSA walkthrough must include a summary and approach")
+        raw_steps = data.get("steps")
+        if not isinstance(raw_steps, list):
+            raise ValueError("DSA walkthrough did not include a steps list")
+        steps = []
+        for item in raw_steps[:12]:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title", "")).strip()
+            description = str(item.get("description", "")).strip()
+            if title and description:
+                steps.append({
+                    "title": title,
+                    "description": description,
+                    "state": str(item.get("state", "")).strip(),
+                })
+        if not steps:
+            raise ValueError("DSA walkthrough contained no usable steps")
+        raw_structures = data.get("data_structures", [])
+        if not isinstance(raw_structures, list):
+            raise ValueError("DSA walkthrough data_structures must be a list")
+        result = DsaWalkthroughResponse(
+            summary=summary,
+            approach=approach,
+            time_complexity=str(data.get("time_complexity", "State assumptions")).strip(),
+            space_complexity=str(data.get("space_complexity", "State assumptions")).strip(),
+            data_structures=[
+                str(value).strip() for value in raw_structures
+                if str(value).strip()
+            ],
+            steps=steps,
+            model=OLLAMA_MODEL,
+        )
+        user = current_user(authorization)
+        if user:
+            add_history(
+                user["id"], "dsa-walkthrough", request.question[:80], "DSA",
+                request.input_data, json.dumps(result.model_dump(exclude={"model"})),
+                ",".join(dict.fromkeys(item["source"] for item in retrieved)),
+            )
+        return result
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc))
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise HTTPException(status_code=502, detail=f"Could not create a valid DSA walkthrough: {exc}") from exc
 
 @app.post("/api/knowledge/rebuild")
 def rebuild_knowledge():
