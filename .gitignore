@@ -1,0 +1,25 @@
+# Python environments and generated files
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Node and build output
+node_modules/
+dist/
+
+# Local configuration and application data
+.env
+backend/.env
+backend/venv/
+backend/logicforge.db
+backend/chroma_db/
+*.sqlite
+*.sqlite3
+
+# Editor and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
