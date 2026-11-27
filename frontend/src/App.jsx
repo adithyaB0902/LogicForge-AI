@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Editor from '@monaco-editor/react'
 import { Activity, BookOpen, Bug, ChevronLeft, ChevronRight, Code2, Gauge, History, Lightbulb, LogIn, MessageCircle, Play, RefreshCw, Send, Sparkles, Terminal, WandSparkles } from 'lucide-react'
 
@@ -51,6 +51,24 @@ function detectLanguage(code) {
   return 'Plain Text'
 }
 
+function configureMonaco(monaco) {
+  monaco.editor.defineTheme('logicforge-oled', {
+    base: 'vs-dark',
+    inherit: true,
+    rules: [],
+    colors: {
+      'editor.background': '#121212',
+      'editor.foreground': '#D1D5DB',
+      'editorLineNumber.foreground': '#6B7280',
+      'editorLineNumber.activeForeground': '#FFD700',
+      'editorCursor.foreground': '#39FF14',
+      'editor.lineHighlightBackground': '#0A0E27',
+      'editor.selectionBackground': '#263238',
+      'editorGutter.background': '#121212',
+    },
+  })
+}
+
 export default function App() {
   const [code, setCode] = useState(starter)
   const [language, setLanguage] = useState('Python')
@@ -79,8 +97,15 @@ export default function App() {
   const [arrayValues, setArrayValues] = useState([32, 11, 48, 24, 39, 17])
   const [activeIndexes, setActiveIndexes] = useState([])
   const [algorithmRunning, setAlgorithmRunning] = useState(false)
+  const [searchTarget, setSearchTarget] = useState(24)
+  const [algorithmMessage, setAlgorithmMessage] = useState('')
   const [detectionLocked, setDetectionLocked] = useState(false)
   const [detectedLanguage, setDetectedLanguage] = useState('')
+  const editorRef = useRef(null)
+  const monacoRef = useRef(null)
+  const decorationIdsRef = useRef([])
+  const activeVisualStep = visualSteps[visualStep]
+  const activeLine = activeVisualStep?.line
   const token = localStorage.getItem('logicforge_token')
   const authHeaders = token ? { Authorization: `Bearer ${token}` } : {}
 
@@ -119,6 +144,25 @@ export default function App() {
     }, 350)
     return () => clearTimeout(timer)
   }, [code, detectionLocked])
+  useEffect(() => {
+    const editor = editorRef.current
+    const monaco = monacoRef.current
+    if (!editor || !monaco) return
+    if (activeLine && activeLine <= editor.getModel()?.getLineCount()) {
+      decorationIdsRef.current = editor.deltaDecorations(decorationIdsRef.current, [{
+        range: new monaco.Range(activeLine, 1, activeLine, 1),
+        options: {
+          isWholeLine: true,
+          className: 'logicforge-active-line',
+          overviewRuler: { color: '#8580ef', position: monaco.editor.OverviewRulerLane.Full },
+        },
+      }])
+      editor.revealLineInCenter(activeLine)
+    } else {
+      decorationIdsRef.current = editor.deltaDecorations(decorationIdsRef.current, [])
+    }
+    document.querySelector('.step-code .source-line.current')?.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  }, [activeLine, visualSteps.length])
 
   async function submitAuth(e) {
     e.preventDefault()
@@ -207,46 +251,66 @@ export default function App() {
   }
 
   function shuffleArray() {
-    setArrayValues(values => [...values].sort(() => Math.random() - 0.5))
+    setArrayValues(values => {
+      const shuffled = [...values]
+      for (let index = shuffled.length - 1; index > 0; index--) {
+        const other = Math.floor(Math.random() * (index + 1))
+        ;[shuffled[index], shuffled[other]] = [shuffled[other], shuffled[index]]
+      }
+      return shuffled
+    })
     setActiveIndexes([])
+    setAlgorithmMessage('')
   }
 
   async function runAlgorithm() {
     setAlgorithmRunning(true)
     setActiveIndexes([])
-    if (algorithm === 'bubble') {
-      const values = [...arrayValues]
-      for (let i = 0; i < values.length; i++) {
-        for (let j = 0; j < values.length - i - 1; j++) {
-          setActiveIndexes([j, j + 1])
-          await new Promise(resolve => setTimeout(resolve, 450))
-          if (values[j] > values[j + 1]) {
-            ;[values[j], values[j + 1]] = [values[j + 1], values[j]]
-            setArrayValues([...values])
+    setAlgorithmMessage('')
+    try {
+      if (algorithm === 'bubble') {
+        const values = [...arrayValues]
+        for (let i = 0; i < values.length; i++) {
+          for (let j = 0; j < values.length - i - 1; j++) {
+            setActiveIndexes([j, j + 1])
+            await new Promise(resolve => setTimeout(resolve, 350))
+            if (values[j] > values[j + 1]) {
+              ;[values[j], values[j + 1]] = [values[j + 1], values[j]]
+              setArrayValues([...values])
+            }
           }
         }
+        setActiveIndexes([])
+        setAlgorithmMessage('Sorted. Each green pair shows a comparison.')
+      } else {
+        const values = [...arrayValues].sort((a, b) => a - b)
+        setArrayValues(values)
+        let low = 0
+        let high = values.length - 1
+        let found = false
+        while (low <= high) {
+          const mid = Math.floor((low + high) / 2)
+          setActiveIndexes([low, mid, high])
+          setAlgorithmMessage(`Checking ${values[mid]} against target ${searchTarget}.`)
+          await new Promise(resolve => setTimeout(resolve, 650))
+          if (values[mid] === searchTarget) {
+            setActiveIndexes([mid])
+            found = true
+            break
+          }
+          if (values[mid] < searchTarget) low = mid + 1
+          else high = mid - 1
+        }
+        if (found) setAlgorithmMessage(`Found ${searchTarget} at index ${values.indexOf(searchTarget)}.`)
+        else {
+          setActiveIndexes([])
+          setAlgorithmMessage(`${searchTarget} is not in this array.`)
+        }
       }
-      setActiveIndexes([])
-    } else {
-      const values = [...arrayValues].sort((a, b) => a - b)
-      setArrayValues(values)
-      const target = values[values.length - 1]
-      let low = 0
-      let high = values.length - 1
-      while (low <= high) {
-        const mid = Math.floor((low + high) / 2)
-        setActiveIndexes([low, mid, high])
-        await new Promise(resolve => setTimeout(resolve, 700))
-        if (values[mid] === target) { setActiveIndexes([mid]); break }
-        if (values[mid] < target) low = mid + 1
-        else high = mid - 1
-      }
+    } finally {
+      setAlgorithmRunning(false)
     }
-    setAlgorithmRunning(false)
   }
-
-  const activeVisualStep = visualSteps[visualStep]
-  const activeLine = activeVisualStep?.line
 
   return <div className="app-shell">
     <aside className="sidebar">
@@ -262,19 +326,21 @@ export default function App() {
     </aside>
 
     <main className="main">
-      <header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="crumb-sep">/</span><b>Code Lab</b></div><div className="top-actions"><span className="local-badge"><span className="status-dot online"></span> Local-first AI</span>{user?<button className="user-button" onClick={loadHistory}>{user.name}</button>:<button className="user-button" onClick={()=>setAuthOpen(true)}><LogIn size={14}/> Sign in</button>}<button className="icon-button" onClick={checkHealth} title="Refresh status"><RefreshCw size={16}/></button></div></header>
+      <header className="topbar"><div><span className="breadcrumb">Workspace</span><span className="crumb-sep">/</span><b>Code Lab</b></div><div className="top-actions"><span className="local-badge"><span className="status-dot online"></span> Local-first AI</span>{user?<button className="user-button" onClick={loadHistory}>{user.name}</button>:<button className="user-button" onClick={()=>setAuthOpen(true)}><LogIn size={14}/> Sign in</button>}<button className="icon-button" onClick={checkHealth} title="Refresh status" aria-label="Refresh service status"><RefreshCw size={16}/></button></div></header>
       <section className="welcome"><div><div className="eyebrow"><Sparkles size={14}/> YOUR PERSONAL PROGRAMMING MENTOR</div><h1>Build understanding.<br/><em>Not just code.</em></h1><p>Explore your code, understand the logic, and become a better problem solver with guided AI feedback.</p></div><div className="welcome-art"><div className="orbit orbit-one"></div><div className="orbit orbit-two"></div><div className="art-core"><Code2 size={42}/></div><span className="float-chip chip-a">RAG</span><span className="float-chip chip-b">AI</span><span className="float-chip chip-c">Logic</span></div></section>
 
       <div className="section-heading"><div><h2>Code workspace</h2><p>Choose a learning action and submit your code for analysis.</p></div><button className="subtle-button" onClick={() => {setCode('');setAnswer('');setVisualSteps([]);setVisualStep(0);setDetectedLanguage('');setDetectionLocked(false);setError('')}}>Clear editor</button></div>
       <div className="workspace-grid">
         <section className="panel editor-panel">
-          <div className="panel-head"><div className="panel-title"><span className="panel-icon"><Code2 size={16}/></span><b>Code editor</b><span className="muted-tag">{detectedLanguage&&!detectionLocked?`AUTO: ${detectedLanguage}`:'INPUT'}</span></div><select value={language} onChange={e=>{setLanguage(e.target.value);setDetectionLocked(true);setDetectedLanguage(e.target.value)}}>{languages.map(option=><option key={option}>{option}</option>)}</select></div>
+          <div className="panel-head"><div className="panel-title"><span className="panel-icon"><Code2 size={16}/></span><b>Code editor</b><span className="muted-tag">{detectedLanguage&&!detectionLocked?`AUTO: ${detectedLanguage}`:'INPUT'}</span></div><select value={language} onChange={e=>{setLanguage(e.target.value);setDetectionLocked(true);setDetectedLanguage(e.target.value);setVisualSteps([]);setVisualStep(0)}}>{languages.map(option=><option key={option}>{option}</option>)}</select></div>
           <div className="monaco-wrap"><Editor
             height="320px"
             language={{Python:'python',Java:'java',JavaScript:'javascript',TypeScript:'typescript','React/JSX':'javascriptreact',HTML:'html',CSS:'css',SQL:'sql',JSON:'json','C++':'cpp',C:'c','C#':'csharp',PHP:'php',Ruby:'ruby',Go:'go',Rust:'rust','Plain Text':'plaintext'}[language] || 'plaintext'}
             value={code}
-            onChange={value=>setCode(value || '')}
-            theme="vs-dark"
+            onChange={value=>{setCode(value || '');setVisualSteps([]);setVisualStep(0)}}
+            beforeMount={configureMonaco}
+            onMount={(editor,monaco)=>{editorRef.current=editor;monacoRef.current=monaco}}
+            theme="logicforge-oled"
             options={{fontSize:13,minimap:{enabled:false},scrollBeyondLastLine:false,automaticLayout:true,padding:{top:14},lineNumbers:'on',wordWrap:'on',renderLineHighlight:'all'}}
           /></div>
           <div className="editor-footer"><span><span className="status-dot online"></span> Ready for analysis</span><span>{code.split('\n').length} lines · {code.length} chars</span></div>
@@ -313,13 +379,14 @@ export default function App() {
         <div className="panel-head"><div className="panel-title"><span className="panel-icon green"><Activity size={16}/></span><b>Algorithm visualization</b></div><span className="muted-tag">ANIMATED PLAYGROUND</span></div>
         <div className="algorithm-toolbar">
           <select value={algorithm} onChange={e=>{setAlgorithm(e.target.value);setActiveIndexes([])}}><option value="bubble">Bubble sort</option><option value="binary">Binary search</option></select>
+          {algorithm==='binary'&&<label className="target-control">Target <input type="number" value={searchTarget} onChange={e=>setSearchTarget(Number(e.target.value))} disabled={algorithmRunning}/></label>}
           <button onClick={shuffleArray} disabled={algorithmRunning}>Shuffle</button>
           <button className="run-algorithm" onClick={runAlgorithm} disabled={algorithmRunning}>{algorithmRunning?<span className="spinner"/>:<Play size={14}/>} {algorithmRunning?'Running...':'Run algorithm'}</button>
         </div>
         <div className="bar-stage" aria-label="Algorithm array visualization">
           {arrayValues.map((value,index)=><div className="array-column" key={`${index}-${value}`}><span>{value}</span><div className={activeIndexes.includes(index)?'array-bar active':'array-bar'} style={{height:`${value*2}px`}}/></div>)}
         </div>
-        <p className="algorithm-note">{algorithm==='bubble'?'Bubble sort compares adjacent values and moves larger values toward the end.':'Binary search sorts the values, then repeatedly checks the middle until the largest value is found.'}</p>
+        <p className="algorithm-note">{algorithmMessage || (algorithm==='bubble'?'Bubble sort compares adjacent values and moves larger values toward the end.':'Binary search sorts the array, then narrows the search range for your target.')}</p>
       </section>
 
       {historyOpen && <section className="panel history-panel">
@@ -329,13 +396,13 @@ export default function App() {
 
       {(answer || error || loading) && <section className="panel result-panel"><div className="panel-head"><div className="panel-title"><span className="panel-icon green"><Activity size={16}/></span><b>Learning insights</b></div><span className="muted-tag">AI RESPONSE</span></div>{error&&<div className="error-box">{error}<small>Check that the backend and Ollama are running. See README for setup.</small></div>}{loading&&<div className="loading-state"><span className="spinner"/> LogicForge is reviewing your code and retrieving relevant learning notes...</div>}{answer&&<><div className="answer-content">{answer}</div>{sources.length>0&&<div className="sources"><b>Retrieved knowledge:</b> {sources.join(', ')}</div>}</>}</section>}
 
-      <section className="panel tutor-panel"><div className="panel-head"><div className="panel-title"><span className="panel-icon purple"><MessageCircle size={16}/></span><b>Ask your AI tutor</b></div><span className="muted-tag">FOLLOW-UP</span></div><div className="tutor-answer">{chatAnswer}</div><form className="chat-form" onSubmit={askTutor}><input value={chatQuestion} onChange={e=>setChatQuestion(e.target.value)} placeholder="Ask why, how, or what-if..." /><button type="submit" disabled={loading||!chatQuestion.trim()}><Send size={16}/></button></form></section>
+      <section className="panel tutor-panel"><div className="panel-head"><div className="panel-title"><span className="panel-icon purple"><MessageCircle size={16}/></span><b>Ask your AI tutor</b></div><span className="muted-tag">FOLLOW-UP</span></div><div className="tutor-answer">{chatAnswer}</div><form className="chat-form" onSubmit={askTutor}><input value={chatQuestion} onChange={e=>setChatQuestion(e.target.value)} placeholder="Ask why, how, or what-if..." /><button type="submit" aria-label="Send message" disabled={loading||!chatQuestion.trim()}><Send size={16}/></button></form></section>
 
       <footer><span>LogicForge AI · Learn by understanding</span><button onClick={rebuild} disabled={rebuilding}><RefreshCw size={13}/> {rebuilding?'Indexing...':'Rebuild knowledge base'}</button></footer>
     </main>
     {authOpen && <div className="auth-overlay" role="dialog" aria-modal="true">
       <form className="auth-modal" onSubmit={submitAuth}>
-        <button type="button" className="auth-close" onClick={()=>setAuthOpen(false)}>×</button>
+        <button type="button" className="auth-close" aria-label="Close sign-in dialog" onClick={()=>setAuthOpen(false)}>×</button>
         <div className="brand-mark auth-mark"><Code2 size={22}/></div>
         <span className="auth-kicker">LOGICFORGE ACCOUNT</span>
         <h2>{authMode==='login'?'Welcome back':'Create your account'}</h2>

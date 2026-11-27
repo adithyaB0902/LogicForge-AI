@@ -270,10 +270,18 @@ Code:
         raw = generate(prompt)
         match = re.search(r"\{.*\}", raw, flags=re.DOTALL)
         data = json.loads(match.group(0) if match else raw)
+        if not isinstance(data, dict):
+            raise ValueError("Visualization response must be a JSON object")
         steps = []
         line_count = len(request.code.splitlines())
         for item in data.get("steps", [])[:40]:
-            line = max(1, min(line_count, int(item.get("line", 1))))
+            if not isinstance(item, dict):
+                continue
+            try:
+                line = int(item.get("line", 1))
+            except (TypeError, ValueError):
+                continue
+            line = max(1, min(line_count, line))
             title = str(item.get("title", "Execution step")).strip()
             description = str(item.get("description", "")).strip()
             if title and description:
